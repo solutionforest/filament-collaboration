@@ -1140,7 +1140,14 @@ describe('a deleted record', () => {
             await eventually(async () => assert.match(await alice.evaluate(() => navigator.clipboard.readText()), /Title\n.* \(mine\)/), 'the text was not copied')
         }
 
+        // A restored record reloads Alice's page (room.restore calls window.location.reload()).
+        // Wait for that navigation, or the next test's goto races it and Playwright
+        // reports the new navigation as "interrupted by another navigation".
+        const reloaded = alice.waitForEvent('load', { timeout: 15000 })
+
         await notice.getByRole('button', { name: 'Restore' }).click()
+        await reloaded
+
         await eventually(async () => {
             assert.equal(app.article(id).deleted_at, null)
             assert.match(await field(alice, 'title').inputValue(), / \(mine\)$/)
