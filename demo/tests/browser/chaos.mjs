@@ -127,7 +127,9 @@ const snapshot = async (page) => {
 
 try {
     for (let round = 0; round < ROUNDS; round++) {
-        await Promise.all(pages.map((page) => app.edit(page, app.firstArticle + (round % 30))))
+        const article = app.firstArticle + (round % 30)
+
+        await Promise.all(pages.map((page) => app.edit(page, article)))
         await Promise.all(pages.map(async (page) => {
             for (let step = 0; step < 40; step++) await act(page).catch(() => {})
         }))
@@ -141,9 +143,19 @@ try {
             await pages[0].waitForTimeout(300)
             states = await Promise.all(pages.map(snapshot))
 
+            // A copy that navigated or reloaded is opened again; it is not a
+            // content divergence. A real crash is still caught through app.problems.
+            const unready = states.flatMap((state, index) => (state?.ready ? [] : [index]))
+
+            if (unready.length) {
+                if (attempt % 10 === 0) await Promise.all(unready.map((index) => app.edit(pages[index], article).catch(() => {})))
+
+                continue
+            }
+
             const [first] = states
 
-            if (first?.ready && states.every((state) => state?.ready && state.title === first.title && state.body === first.body && !state.waiting && !state.notLive)) break
+            if (states.every((state) => state.title === first.title && state.body === first.body && !state.waiting && !state.notLive)) break
         }
 
         const [first] = states
