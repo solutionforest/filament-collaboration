@@ -126,23 +126,31 @@ try {
 
         let states = []
 
-        for (let attempt = 0; attempt < 40; attempt++) {
+        // A busy CI runner can take longer than a poll or two to settle, so wait
+        // for every copy to agree and every field to be live, not just for the
+        // content to match once.
+        for (let attempt = 0; attempt < 100; attempt++) {
             await pages[0].waitForTimeout(300)
             states = await Promise.all(pages.map(snapshot))
 
             const [first] = states
 
-            if (first && states.every((state) => state && state.title === first.title && state.body === first.body && !state.waiting)) break
+            if (first && states.every((state) => state && state.title === first.title && state.body === first.body && !state.waiting && !state.notLive)) break
         }
 
         const [first] = states
         const converged = Boolean(first) && states.every((state) => state && state.title === first.title && state.body === first.body && !state.notLive)
 
-        if (!converged) failures++
+        if (!converged) {
+            failures++
+            console.log(`round ${round + 1}: DIVERGED`)
+
+            for (const state of states) console.log(`  ${JSON.stringify(state)}`)
+        } else {
+            console.log(`round ${round + 1}: converged`)
+        }
 
         recovered += states.reduce((total, state) => total + (state?.recovered ?? 0), 0)
-
-        console.log(`round ${round + 1}: ${converged ? 'converged' : 'DIVERGED'}`)
     }
 } finally {
     await app.stop()
