@@ -6430,8 +6430,8 @@ function fa({ state: e }) {
 				t.editor.loadHTML(e ?? ""), n && t.editor.setSelectedRange(n);
 			});
 		},
-		place(e) {
-			return this.trix.focus(), this.trix.editor.setSelectedRange(e - 1), this.trix.editor.getSelectedRange();
+		async place(e) {
+			return this.trix.focus(), await new Promise((e) => requestAnimationFrame(() => requestAnimationFrame(e))), this.trix.editor.setSelectedRange(e - 1), this.trix.editor.getSelectedRange();
 		},
 		text() {
 			return this.trix.textContent;
