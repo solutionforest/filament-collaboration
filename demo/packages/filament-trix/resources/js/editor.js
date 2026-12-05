@@ -70,8 +70,12 @@ export default function demoTrix({ state }) {
         },
 
         /** Place the caret in the first paragraph for the browser tests. */
-        place(position) {
+        async place(position) {
             this.trix.focus()
+
+            // WebKit can take a frame to give the editor the selection, and setting
+            // the range before then is overwritten. Let focus settle first.
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
             // The HTML position counts the opening block marker. Set Trix's range
             // directly so its editing model is ready for the first keystroke.
