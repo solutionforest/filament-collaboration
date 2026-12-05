@@ -93,6 +93,12 @@ async function act(page) {
 
 const snapshot = (page) =>
     page.evaluate((selector) => {
+        const title = document.getElementById('form.title')
+        const root = document.querySelector(selector)
+
+        // A page can be mid-navigation between rounds; there is nothing to read yet.
+        if (!title || !root || !window.filamentCollaboration) return null
+
         const strip = (node) => {
             for (const [name, value] of Object.entries(node.attrs ?? {})) if (value === null) delete node.attrs[name]
 
@@ -103,13 +109,13 @@ const snapshot = (page) =>
         const [room] = window.filamentCollaboration.inspect()
 
         return {
-            title: document.getElementById('form.title').value,
-            body: JSON.stringify(strip(window.Alpine.$data(document.querySelector(selector)).getEditor().getJSON())),
+            title: title.value,
+            body: JSON.stringify(strip(window.Alpine.$data(root).getEditor().getJSON())),
             waiting: room.summary['Waiting to send'],
             notLive: room.fields.filter(([, , state]) => !state.startsWith('live')).length,
             recovered: room.summary['Recovered errors'],
         }
-    }, editor)
+    }, editor).catch(() => null)
 
 try {
     for (let round = 0; round < ROUNDS; round++) {
@@ -124,14 +130,17 @@ try {
             await pages[0].waitForTimeout(300)
             states = await Promise.all(pages.map(snapshot))
 
-            if (states.every((state) => state.title === states[0].title && state.body === states[0].body && !state.waiting)) break
+            const [first] = states
+
+            if (first && states.every((state) => state && state.title === first.title && state.body === first.body && !state.waiting)) break
         }
 
-        const converged = states.every((state) => state.title === states[0].title && state.body === states[0].body && !state.notLive)
+        const [first] = states
+        const converged = Boolean(first) && states.every((state) => state && state.title === first.title && state.body === first.body && !state.notLive)
 
         if (!converged) failures++
 
-        recovered += states.reduce((total, state) => total + state.recovered, 0)
+        recovered += states.reduce((total, state) => total + (state?.recovered ?? 0), 0)
 
         console.log(`round ${round + 1}: ${converged ? 'converged' : 'DIVERGED'}`)
     }
