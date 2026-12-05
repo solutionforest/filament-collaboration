@@ -48,6 +48,13 @@ jobs:
           extensions: pdo_sqlite, intl, redis
           coverage: pcov
 
+      # Composer 2.11 blocks versions with security advisories by default. The oldest
+      # Filament we claim to support (5.8.3) is one of them, but this job exists to prove
+      # compatibility with it, so its advisories are allowed here and only here.
+      - name: Allow the advisories that come with the oldest Filament
+        if: matrix.filament == '5.8.3'
+        run: composer config policy.advisories.block false
+
       - name: Install Laravel ${{ matrix.laravel }} and Filament ${{ matrix.filament }}
         run: |
           composer require "laravel/framework:^${{ matrix.laravel }}.0" "filament/filament:${{ matrix.filament == '5' && '^5.8.3' || matrix.filament }}" --no-update --no-interaction
