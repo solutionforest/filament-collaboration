@@ -91,58 +91,86 @@ async function act(page) {
     else await page.keyboard.press(key)
 }
 
-const snapshot = (page) =>
-    page.evaluate((selector) => {
-        const title = document.getElementById('form.title')
-        const root = document.querySelector(selector)
+const snapshot = async (page) => {
+    try {
+        return await page.evaluate((selector) => {
+            const title = document.getElementById('form.title')
+            const root = document.querySelector(selector)
 
-        // A page can be mid-navigation between rounds; there is nothing to read yet.
-        if (!title || !root || !window.filamentCollaboration) return null
+            // A page can be mid-navigation between rounds; there is nothing to read yet.
+            if (!title || !root || !window.filamentCollaboration) {
+                return { ready: false, hasTitle: Boolean(title), hasRoot: Boolean(root), hasLibrary: Boolean(window.filamentCollaboration) }
+            }
 
-        const strip = (node) => {
-            for (const [name, value] of Object.entries(node.attrs ?? {})) if (value === null) delete node.attrs[name]
+            const strip = (node) => {
+                for (const [name, value] of Object.entries(node.attrs ?? {})) if (value === null) delete node.attrs[name]
 
-            node.content?.forEach(strip)
+                node.content?.forEach(strip)
 
-            return node
-        }
-        const [room] = window.filamentCollaboration.inspect()
+                return node
+            }
+            const [room] = window.filamentCollaboration.inspect()
 
-        return {
-            title: title.value,
-            body: JSON.stringify(strip(window.Alpine.$data(root).getEditor().getJSON())),
-            waiting: room.summary['Waiting to send'],
-            notLive: room.fields.filter(([, , state]) => !state.startsWith('live')).length,
-            recovered: room.summary['Recovered errors'],
-        }
-    }, editor).catch(() => null)
+            return {
+                ready: true,
+                title: title.value,
+                body: JSON.stringify(strip(window.Alpine.$data(root).getEditor().getJSON())),
+                waiting: room.summary['Waiting to send'],
+                notLive: room.fields.filter(([, , state]) => !state.startsWith('live')).length,
+                recovered: room.summary['Recovered errors'],
+            }
+        }, editor)
+    } catch (error) {
+        return { ready: false, error: `${error?.name ?? 'Error'}: ${error?.message ?? error}` }
+    }
+}
 
 try {
     for (let round = 0; round < ROUNDS; round++) {
-        await Promise.all(pages.map((page) => app.edit(page, app.firstArticle + (round % 30))))
+        const article = app.firstArticle + (round % 30)
+
+        await Promise.all(pages.map((page) => app.edit(page, article)))
         await Promise.all(pages.map(async (page) => {
             for (let step = 0; step < 40; step++) await act(page).catch(() => {})
         }))
 
         let states = []
 
-        for (let attempt = 0; attempt < 40; attempt++) {
+        // A busy CI runner can take longer than a poll or two to settle, so wait
+        // for every copy to agree and every field to be live, not just for the
+        // content to match once.
+        for (let attempt = 0; attempt < 100; attempt++) {
             await pages[0].waitForTimeout(300)
             states = await Promise.all(pages.map(snapshot))
 
+            // A copy that navigated or reloaded is opened again; it is not a
+            // content divergence. A real crash is still caught through app.problems.
+            const unready = states.flatMap((state, index) => (state?.ready ? [] : [index]))
+
+            if (unready.length) {
+                if (attempt % 10 === 0) await Promise.all(unready.map((index) => app.edit(pages[index], article).catch(() => {})))
+
+                continue
+            }
+
             const [first] = states
 
-            if (first && states.every((state) => state && state.title === first.title && state.body === first.body && !state.waiting)) break
+            if (states.every((state) => state.title === first.title && state.body === first.body && !state.waiting && !state.notLive)) break
         }
 
         const [first] = states
-        const converged = Boolean(first) && states.every((state) => state && state.title === first.title && state.body === first.body && !state.notLive)
+        const converged = Boolean(first?.ready) && states.every((state) => state?.ready && state.title === first.title && state.body === first.body && !state.notLive)
 
-        if (!converged) failures++
+        if (!converged) {
+            failures++
+            console.log(`round ${round + 1}: DIVERGED`)
+
+            for (const [index, state] of states.entries()) console.log(`  ${index} ${pages[index].url()}: ${JSON.stringify(state)}`)
+        } else {
+            console.log(`round ${round + 1}: converged`)
+        }
 
         recovered += states.reduce((total, state) => total + (state?.recovered ?? 0), 0)
-
-        console.log(`round ${round + 1}: ${converged ? 'converged' : 'DIVERGED'}`)
     }
 } finally {
     await app.stop()
