@@ -8,6 +8,12 @@ Until 1.0.0, a minor version may include breaking changes; they are listed under
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-05
+
+### Fixed
+
+- **The `Tests` workflow runs on every push again.** The oldest supported Filament (5.8.3) job installs past Composer 2.11's security-advisory blocking, the WebKit Trix browser test waits for the editor to take focus before placing the caret, and the nightly Chaos snapshot no longer aborts when a page is caught mid-navigation. No package code changed in this release.
+
 ## [0.4.3] - 2026-11-26
 
 ### Fixed
